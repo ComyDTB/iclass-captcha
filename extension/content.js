@@ -2342,8 +2342,8 @@ async function start(host) {
   // 提示文字：越短越好，只在需要你注意時才出現
   const GUESS_TEXT = '本機猜的，可能有錯';
   const noFillText = () => {
-    if (!brain) return '本機與 AI 辨識都關了，請自己輸入';
-    return brain.ready() ? '本機沒把握，請自己輸入' : '本機還沒學會，請自己輸入';
+    if (!brain) return '請開啟 AI 辨識';
+    return brain.ready() ? '本機沒把握，請自己輸入' : '本機還沒學會，請開啟 AI 辨識';
   };
   const aiErrText = (res) => {
     const short = { 'no-key': '沒有 API key', 'bad-key': 'API key 不對', 'bad-model': '模型不能用', timeout: 'AI 沒回應', network: '連不上 AI', quota: 'AI 額度用完了', server: 'AI 暫時有問題' };
@@ -2759,9 +2759,9 @@ IclassCaptcha.start({
   // 內容腳本可以直接讀 storage.local（學校頁面的 JS 讀不到），不必經過背景程式，省一趟訊息往返。
   // 樣本庫（localSamples）比較大，開頁時不讀，只在學到新東西時才讀寫。
   loadLocal: async () => {
-    const s = await extApi.storage.local.get({ localMode: true, geminiAssist: true, localBrain: '', localBrainRev: '', localOcr: '' });
+    const s = await extApi.storage.local.get({ geminiAssist: true, localBrain: '', localBrainRev: '', localOcr: '' });
     return {
-      localMode: s.localMode !== false,
+      localMode: true,
       geminiAssist: s.geminiAssist !== false,
       json: s.localBrain || migrateLegacyState(s.localOcr), // 1.2 版的存檔轉成新格式（新引擎從頭學）
       rev: s.localBrainRev,

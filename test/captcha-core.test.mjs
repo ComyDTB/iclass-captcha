@@ -304,7 +304,7 @@ test('需要你注意時才出現一行短提示（AI 關掉、本機還沒學�
   const p = await loginPage(tab);
   await sleep(20);
   assert.equal(p.input.value, '');
-  assert.equal(badgeText(tab), '本機還沒學會，請自己輸入');
+  assert.equal(badgeText(tab), '本機還沒學會，請開啟 AI 辨識');
 });
 
 test('即時訓練：在登入頁學到 AI 的答案就馬上訓練，不必等離開登入頁', async () => {

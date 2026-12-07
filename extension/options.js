@@ -3,7 +3,7 @@
 
 const api = globalThis.browser || globalThis.chrome;
 const $ = (id) => document.getElementById(id);
-const DEFAULTS = { apiKey: '', resolution: DEFAULT_RESOLUTION, localMode: true, geminiAssist: true };
+const DEFAULTS = { apiKey: '', resolution: DEFAULT_RESOLUTION, geminiAssist: true };
 const store = { get: (d) => api.storage.local.get(d), set: (o) => api.storage.local.set(o) };
 const VERSION = api.runtime.getManifest().version;
 
@@ -25,7 +25,6 @@ async function load() {
   const s = await api.storage.local.get(DEFAULTS);
   $('apiKey').value = s.apiKey;
   $('resolution').value = normalizeResolution(s.resolution);
-  $('localMode').checked = s.localMode !== false;
   $('geminiAssist').checked = s.geminiAssist !== false;
   // 舊版的「啟用自動辨識」開關拿掉了：以前關掉過的，這裡打開（要停用就到瀏覽器的擴充功能頁關掉）
   await api.storage.local.set({ enabled: true });
@@ -33,7 +32,8 @@ async function load() {
 }
 
 async function showLocalStatus() {
-  $('localStatus').textContent = await describeLearned(store);
+  const el = $('localStatus');
+  if (el) el.textContent = await describeLearned(store);
 }
 
 // 每一項各自存（模型不在這裡改，維持原本的設定）
@@ -52,7 +52,6 @@ $('apiKey').addEventListener('change', () => {
   saveNow({ apiKey: $('apiKey').value.trim() });
 });
 $('resolution').addEventListener('change', () => saveNow({ resolution: normalizeResolution($('resolution').value) }));
-$('localMode').addEventListener('change', () => saveNow({ localMode: $('localMode').checked }));
 $('geminiAssist').addEventListener('change', () => saveNow({ geminiAssist: $('geminiAssist').checked }));
 
 $('toggleKey').addEventListener('click', () => {

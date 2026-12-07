@@ -10,9 +10,9 @@ IclassCaptcha.start({
   // 內容腳本可以直接讀 storage.local（學校頁面的 JS 讀不到），不必經過背景程式，省一趟訊息往返。
   // 樣本庫（localSamples）比較大，開頁時不讀，只在學到新東西時才讀寫。
   loadLocal: async () => {
-    const s = await extApi.storage.local.get({ localMode: true, geminiAssist: true, localBrain: '', localBrainRev: '', localOcr: '' });
+    const s = await extApi.storage.local.get({ geminiAssist: true, localBrain: '', localBrainRev: '', localOcr: '' });
     return {
-      localMode: s.localMode !== false,
+      localMode: true,
       geminiAssist: s.geminiAssist !== false,
       json: s.localBrain || migrateLegacyState(s.localOcr), // 1.2 版的存檔轉成新格式（新引擎從頭學）
       rev: s.localBrainRev,

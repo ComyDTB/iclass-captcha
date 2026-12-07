@@ -2967,8 +2967,8 @@ async function start(host) {
   // 提示文字：越短越好，只在需要你注意時才出現
   const GUESS_TEXT = '本機猜的，可能有錯';
   const noFillText = () => {
-    if (!brain) return '本機與 AI 辨識都關了，請自己輸入';
-    return brain.ready() ? '本機沒把握，請自己輸入' : '本機還沒學會，請自己輸入';
+    if (!brain) return '請開啟 AI 辨識';
+    return brain.ready() ? '本機沒把握，請自己輸入' : '本機還沒學會，請開啟 AI 辨識';
   };
   const aiErrText = (res) => {
     const short = { 'no-key': '沒有 API key', 'bad-key': 'API key 不對', 'bad-model': '模型不能用', timeout: 'AI 沒回應', network: '連不上 AI', quota: 'AI 額度用完了', server: 'AI 暫時有問題' };
@@ -3469,7 +3469,6 @@ async function openSettingsPanel() {
   const cur = {
     apiKey: await GMX.get('apiKey', ''),
     resolution: normalizeResolution(await GMX.get('resolution', DEFAULT_RESOLUTION)),
-    localMode: (await GMX.get('localMode', true)) !== false,
     geminiAssist: (await GMX.get('geminiAssist', true)) !== false,
   };
   // 舊版的「啟用自動辨識」開關拿掉了：以前關掉過的，這裡打開
@@ -3512,11 +3511,9 @@ async function openSettingsPanel() {
     h('option', { value: 'medium', textContent: '中' }),
     h('option', { value: 'default', textContent: '高（較慢）' }));
   resSelect.value = cur.resolution;
-  const localBox = h('input', { type: 'checkbox', id: 'lm', checked: cur.localMode, onchange: () => saveNow('localMode', localBox.checked) });
   const assistBox = h('input', { type: 'checkbox', id: 'ga', checked: cur.geminiAssist, onchange: () => saveNow('geminiAssist', assistBox.checked) });
 
-  const localStatus = h('div', { className: 'hint', style: 'margin-top:12px' });
-  const refreshLocal = async () => { localStatus.textContent = await describeLearned(gmStore); };
+  const refreshLocal = async () => {};
   refreshLocal();
 
   const close = () => { clearTimeout(keyTimer); if (keyInput.value.trim() !== cur.apiKey) GMX.set('apiKey', keyInput.value.trim()); host.remove(); panelOpen = false; };
@@ -3530,9 +3527,7 @@ async function openSettingsPanel() {
       ' 建立一組'),
     h('label', {}, '圖片解析度'),
     resSelect,
-    h('div', { className: 'row' }, localBox, h('label', { htmlFor: 'lm' }, '本機辨識')),
     h('div', { className: 'row' }, assistBox, h('label', { htmlFor: 'ga' }, 'AI 辨識（Gemini）')),
-    localStatus,
     h('div', { className: 'row', style: 'flex-wrap:wrap' },
       h('button', {
         type: 'button', textContent: '匯出學習資料',
@@ -3596,7 +3591,7 @@ IclassCaptcha.start({
       GMX.get('localOcr', ''),
     ]);
     return {
-      localMode: localMode !== false,
+      localMode: true,
       geminiAssist: geminiAssist !== false,
       json: json || migrateLegacyState(legacy), // 1.2 版的存檔轉成新格式（新引擎從頭學）
       rev,
