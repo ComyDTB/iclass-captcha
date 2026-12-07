@@ -1,0 +1,44 @@
+{
+  "manifest_version": 3,
+  "name": "北護大 iClass 驗證碼自動填入",
+  "short_name": "iClass 驗證碼",
+  "version": "1.1",
+  "description": "在北護大 iClass 登入頁自動填入驗證碼：本機辨識，從你每次成功登入（或 Gemini）學習，學會後圖片一出現就直接填；可設成純本機、完全不連網。不處理帳號密碼。",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAu5ZQ8D2uekrArrUeaDNcK4x5o6kXIlBq0owceLLsemjRy8WYhF7mXzStvegMpV9Jpvaf60xFrIPMSX3W4V7tQJm/Q7N6gY+sHk8gjPf9aQoMNxRA7/DjBtUcapskPs/bilE2ZdoLXsk7NcJJ9CzgFryWeEzth3btxiXvXwL30SbUZW/E6WQ3bhYAOD0hKxoN+igDTUqyeuxRwB3+7v0yv72Q3YZHIlWkyp5bdcAPZwTZkW7xx1Q+JqzuoqUEk+XFF4wovNpYJmGgogTB95+YyGt6Qb+eNlxIYNQh7+/mnox6ObLNZ3vDFGMOI6rVV0Fp8T7ebH+sW28jauZAcyMyrQIDAQAB",
+  "permissions": [
+    "storage",
+    "unlimitedStorage"
+  ],
+  "host_permissions": [
+    "https://iclass.ntunhs.edu.tw/*",
+    "https://generativelanguage.googleapis.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://iclass.ntunhs.edu.tw/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_start"
+    }
+  ],
+  "action": {
+    "default_title": "iClass 驗證碼設定",
+    "default_popup": "options.html"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>模擬 iClass 登入頁（測試用）</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 420px; margin: 20px auto; padding: 0 12px; }
+    .form-group { margin: 10px 0; }
+    input[type=text], input[type=password] { width: 100%; padding: 8px; box-sizing: border-box; }
+    .fs-form-captcha img.js-captcha { vertical-align: middle; border: 1px solid #ccc; }
+    .fs-form-captcha .fs-form-captcha-field { width: 120px; display: inline-block; }
+    .fs-form-hidden { display: none; }
+    #tools { margin-top: 16px; font-size: 12px; color: #666; }
+  </style>
+  <script>
+    // 網址參數：
+    //   mode=ok|late|slow|badformat|nokey|quota|disabled|liar   模擬 Gemini / 設定的行為（擴充功能模式）
+    //   script=user   改載入 userscript 版（以假的 GM_* 環境）；key=1 預先存入 API key；gmapi=1 改用 GM.* 版 API
+    //   early=1       讓腳本在「表單還沒解析出來」時就執行（模擬 document_start），測試 MutationObserver 路徑
+    //   登入模擬：按「登入」時驗證碼對 → 換到模擬首頁（page=home，沒有登入表單）；錯 → 回到登入頁（ajax=1：同一頁換圖）
+    //   auto=N        自動跑 N 次「看填了什麼 → 打正確答案 → 登入」，結果記在 localStorage 的 __mockLog
+    //   nogemini=1    設定成純本機（不問 Gemini）；typo=1 自動登入時故意打錯（測登入失敗）
+    var params = new URLSearchParams(location.search);
+    var mode = params.get('mode') || 'ok';
+    var userMode = params.get('script') === 'user';
+    var early = params.get('early') === '1';
+    window.__truth = null;
+    window.__calls = [];
+    window.__gen = 0;
+    window.__scriptStartedBeforeForm = null;
+
+    var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+
+    // 儲存空間替身：存在這個測試網域的 localStorage，重新整理後還在（用來測「第二次開頁就秒填」）
+    //   reset=1     清空（從頭開始學）
+    //   nolocal=1   關閉本機秒填
+    if (params.get('reset')) localStorage.removeItem('__mockStore');
+    var persisted = {};
+    try { persisted = JSON.parse(localStorage.getItem('__mockStore') || '{}'); } catch (e) { persisted = {}; }
+    if (params.get('nolocal')) persisted.localMode = false;
+    if (params.get('nogemini')) persisted.geminiAssist = false;
+    if (params.get('reset')) localStorage.removeItem('__mockLog');
+    window.__store = persisted;
+    window.__saveStore = function () { localStorage.setItem('__mockStore', JSON.stringify(window.__store)); };
+    // 模擬 Gemini：mode=liar 時故意答錯最後一碼（測本機與 Gemini 不一致時的更正流程）
+    function geminiAnswer(truth) {
+      if (mode !== 'liar' || !truth) return truth;
+      return truth.slice(0, -1) + String((Number(truth.slice(-1)) + 1) % 10);
+    }
+
+    if (!userMode) {
+      // ---- 擴充功能 API 的替身 ----
+      window.chrome = {
+        runtime: {
+          id: 'test',
+          sendMessage: async function (m) {
+            var sentTruth = window.__truth; // 送出當下那張圖的答案
+            window.__calls.push({ type: m.type, imgLen: m.image ? m.image.length : 0, mime: m.mime, expectedLen: m.expectedLen, truth: sentTruth, t: performance.now() });
+            if (m.type !== 'iclass:solve') return { ok: true };
+            // 和真正的 ext-background.js 一樣：停用時直接回 disabled，不碰網路
+            if (mode === 'disabled') return { ok: false, code: 'disabled', message: '已在設定中停用。' };
+            await sleep(params.get('delay') ? Number(params.get('delay')) : (mode === 'slow' ? 1500 : 100));
+            if (mode === 'badformat') return { ok: false, code: 'bad-format', message: 'Gemini 回傳「12」，不是 6 位數字。' };
+            if (mode === 'nokey') return { ok: false, code: 'no-key', message: '尚未設定 Gemini API key。' };
+            if (mode === 'quota') return { ok: false, code: 'quota', message: '超過 Gemini 的額度或速率限制，稍後再試。' };
+            return { ok: true, digits: geminiAnswer(sentTruth), ms: 100 }; // 像真的模型一樣：回答的是「送出的那張圖」
+          }
+        },
+        storage: { local: {
+          get: async function (d) {
+            var o = Object.assign({}, d, window.__store);
+            return o;
+          },
+          set: async function (o) { Object.assign(window.__store, o); window.__saveStore(); }
+        } }
+      };
+    } else {
+      // ---- userscript 模式：假的 GM 環境 + 把 closed shadow root 改成 open 方便測試檢查 ----
+      var origAttach = Element.prototype.attachShadow;
+      window.__roots = [];
+      Element.prototype.attachShadow = function (init) {
+        var r = origAttach.call(this, { mode: 'open' }); window.__roots.push(r); return r;
+      };
+
+      // 記下「畫出來的數字圖」的答案：fillText 畫了 6 個單一數字、接著 toDataURL，就把這張圖的 base64 對應到那 6 個數字
+      window.__imgDigits = {};
+      var drawn = [];
+      var origFill = CanvasRenderingContext2D.prototype.fillText;
+      CanvasRenderingContext2D.prototype.fillText = function (t) { if (/^[0-9]$/.test(t)) drawn.push(t); return origFill.apply(this, arguments); };
+      var origToUrl = HTMLCanvasElement.prototype.toDataURL;
+      HTMLCanvasElement.prototype.toDataURL = function () {
+        var url = origToUrl.apply(this, arguments);
+        if (drawn.length >= 6) window.__imgDigits[url.slice(url.indexOf(',') + 1)] = drawn.slice(-6).join('');
+        drawn = [];
+        return url;
+      };
+
+      var store = window.__store;
+      if (params.get('key')) store.apiKey = 'TESTKEY';
+      window.__xhr = [];
+
+      function fakeXhr(det) {
+        if (det.method === 'HEAD') { // 預熱連線：不帶資料、不帶 key
+          window.__xhr.push({ warm: true, url: det.url, hasBody: det.data !== undefined, hasKey: !!(det.headers && det.headers['x-goog-api-key']) });
+          setTimeout(function () { det.onload({ status: 404, responseText: '' }); }, 30);
+          return;
+        }
+        var body = JSON.parse(det.data);
+        var imgPart = body.contents[0].parts[1];
+        var part = imgPart.inline_data;
+        var model = decodeURIComponent(det.url.split('/models/')[1].split(':')[0]);
+        // 能對應到「畫出來的測試圖」就回那張的答案（設定面板的測試／測速用）；否則回頁面上驗證碼的答案
+        var truth = window.__imgDigits[part.data] || geminiAnswer(window.__truth);
+        window.__xhr.push({
+          method: det.method, url: det.url, key: det.headers['x-goog-api-key'], model: model,
+          mime: part.mime_type, imageB64Len: part.data.length, timeout: det.timeout,
+          thinking: body.generationConfig.thinkingConfig, resolution: imgPart.mediaResolution
+        });
+        // 各模型的假速度；gemini-2.5-flash-lite 模擬「找不到這個模型」
+        var speed = { 'gemini-3.5-flash-lite': 60, 'gemini-3.6-flash': 150, 'gemini-3.1-flash-lite': 250 }[model];
+        if (speed === undefined && model !== 'gemini-3.5-flash-lite') speed = null;
+        setTimeout(function () {
+          if (speed === null) { det.onload({ status: 404, responseText: JSON.stringify({ error: { code: 404, message: 'models/' + model + ' is not found' } }) }); return; }
+          det.onload({ status: 200, responseText: JSON.stringify({ candidates: [{ content: { parts: [{ text: truth }] } }] }) });
+        }, speed === null ? 20 : (speed === undefined ? 100 : speed));
+      }
+
+      if (params.get('gmapi')) {
+        window.GM = {
+          getValue: async function (k, d) { return k in store ? store[k] : d; },
+          setValue: async function (k, v) { store[k] = v; window.__saveStore(); },
+          xmlHttpRequest: fakeXhr
+        };
+      } else {
+        window.GM_getValue = function (k, d) { return k in store ? store[k] : d; };
+        window.GM_setValue = function (k, v) { store[k] = v; window.__saveStore(); };
+        window.GM_xmlhttpRequest = fakeXhr;
+      }
+    }
+
+    var scriptSrc = userMode ? '../userscript/iclass-captcha.user.js' : '../extension/content.js';
+    if (early) {
+      // 在 <head> 裡用 document.write 載入：腳本執行時，登入表單還沒被解析出來
+      window.__scriptStartedBeforeForm = true;
+      document.write('<scr' + 'ipt src="' + scriptSrc + '"></scr' + 'ipt>');
+    }
+  </script>
+</head>
+<body>
+<!--FORM-->
+
+<div id="tools">測試控制：<button type="button" id="failLogin">模擬登入失敗（網站自動換圖）</button></div>
+
+<script>
+  var homePage = params.get('page') === 'home';
+  var autoLeft = Number(params.get('auto') || 0);
+  function go(changes) {
+    var p = new URLSearchParams(location.search);
+    p.delete('reset'); // 換頁後不要再清空儲存
+    Object.keys(changes).forEach(function (k) { if (changes[k] === null) p.delete(k); else p.set(k, changes[k]); });
+    location.search = p.toString();
+  }
+  if (homePage) {
+    // ---- 模擬首頁：登入成功後的頁面，沒有登入表單 ----
+    var lf = document.getElementById('login_form');
+    if (lf) lf.remove();
+    document.body.insertAdjacentHTML('afterbegin', '<h2 id="home">登入成功（模擬首頁）</h2>');
+    // 等腳本把上一頁的登入結果判斷完（送出紀錄被清掉）再回登入頁；最多等 15 秒。
+    // home=毫秒：判斷完之後在首頁多停這麼久（模擬使用者看首頁），背景整理模型需要約 2～4 秒才做得完
+    if (autoLeft > 0) (function waitSettled(waited) {
+      if (sessionStorage.getItem('__iclassCaptchaPending') && waited < 15000) return setTimeout(function () { waitSettled(waited + 100); }, 100);
+      setTimeout(function () { go({ page: null, auto: autoLeft - 1 }); }, Number(params.get('home') || 400));
+    })(0);
+  }
+  // 模擬登入：驗證碼對 → 首頁；錯 → 回登入頁（或 ajax=1 時同一頁換圖）
+  var form = document.getElementById('login_form');
+  if (form) form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var v = document.querySelector('#captcha input[name="captcha"]').value;
+    var ok = v === window.__truth;
+    setTimeout(function () {
+      if (ok) go({ page: 'home' });
+      else if (params.get('ajax') === '1') newImage();
+      else go({});
+    }, 50);
+  });
+  function mockLog(entry) {
+    var log = [];
+    try { log = JSON.parse(localStorage.getItem('__mockLog') || '[]'); } catch (e) { log = []; }
+    log.push(entry);
+    localStorage.setItem('__mockLog', JSON.stringify(log));
+  }
+
+  // ---- 模擬學校網站：產生「答案已知」的假驗證碼（答案放 window.__truth，僅供測試核對）----
+  function makeCaptcha() {
+    var digits = '';
+    for (var i = 0; i < 6; i++) digits += Math.floor(Math.random() * 10);
+    window.__truth = digits;
+    var c = document.createElement('canvas');
+    c.width = 100; c.height = 30;
+    var x = c.getContext('2d');
+    x.fillStyle = '#eef2fb'; x.fillRect(0, 0, 100, 30);
+    x.font = 'bold 20px Arial'; x.textBaseline = 'middle'; x.fillStyle = '#1b3a8a';
+    for (var j = 0; j < 6; j++) x.fillText(digits[j], 6 + j * 15, 16);
+    return c.toDataURL('image/png');
+  }
+
+  var img = document.querySelector('#captcha img.js-captcha');
+  function newImage() { img.src = makeCaptcha(); }
+  if (img) {
+    document.querySelector('.js-refresh-captcha').addEventListener('click', function (e) {
+      e.preventDefault(); window.__gen++; newImage();
+    });
+    document.getElementById('failLogin').addEventListener('click', newImage);
+    window.__newImage = newImage;
+    if (mode === 'late') setTimeout(newImage, 600); else newImage();
+
+    // 自動登入：圖片出現後等 1.5 秒（本機秒填是同步的；Gemini 模擬約 0.1 秒），記下填了什麼，再像人一樣打正確答案、按登入
+    if (autoLeft > 0) {
+      img.addEventListener('load', function () {
+        var truth = window.__truth;
+        // 等腳本真的啟動（填好了，或出現提示；填好時不顯示任何字）再開始倒數：電腦很忙時腳本可能晚到，不等的話會在腳本掛上監聽前就送出
+        var waited = 0;
+        (function waitReady() {
+          var ready = document.querySelector('[data-iclass-captcha-badge]') || document.querySelector('#captcha input[name="captcha"]').value;
+          if (!ready && waited < 15000) { waited += 100; return setTimeout(waitReady, 100); }
+          submitLater();
+        })();
+        function submitLater() { setTimeout(function () {
+          var input = document.querySelector('#captcha input[name="captcha"]');
+          var filledAtOnce = window.__filledAtLoad;
+          mockLog({ left: autoLeft, truth: truth, filledAtOnce: filledAtOnce, filledLater: input.value });
+          var typed = params.get('typo') ? truth.slice(0, -1) + String((Number(truth.slice(-1)) + 1) % 10) : truth;
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, typed);
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          form.querySelector('button[type=submit]').click();
+        }, 1500); } // 像真人一樣，看過再送出
+      }, { once: true });
+    }
+    // 圖片 load 事件裡、腳本處理完之後欄位的值（= 是否「一出現就填好」）
+    img.addEventListener('load', function () { setTimeout(function () { window.__filledAtLoad = document.querySelector('#captcha input[name="captcha"]').value; }, 0); });
+  }
+
+  if (!early) { var s = document.createElement('script'); s.src = scriptSrc; document.body.appendChild(s); }
+</script>
+</body>
+</html>

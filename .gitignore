@@ -1,0 +1,24 @@
+# 私鑰（固定擴充功能 ID 用）：絕對不要上傳
+signing/
+*.pem
+
+# 本機編輯器 / 工具設定
+.claude/
+
+# 打包結果：放在 GitHub Releases，不放進倉庫
+dist/
+
+# 你自己匯出的學習資料與診斷檔（含驗證碼小圖，不要上傳）
+iclass-captcha-學習資料-*.json
+iclass-captcha-診斷-*.json
+
+# 研究用的暫存：中間檢查點、舊實驗、誤產生的圖
+research/cnn/*.bin
+!research/cnn/ckpt-L1-ema.bin
+research/cnn/old/
+research/segment/_accidental_sheet_output.png
+
+node_modules/
+*.log
+.DS_Store
+Thumbs.db

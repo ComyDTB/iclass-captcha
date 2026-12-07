@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>iClass 驗證碼設定</title>
+  <style>
+    body { font: 14px/1.6 system-ui, -apple-system, "Segoe UI", "Noto Sans TC", sans-serif; margin: 0; padding: 16px; width: 340px; max-width: 100%; box-sizing: border-box; color: #1f2328; }
+    h1 { font-size: 16px; margin: 0 0 12px; }
+    h1 small { font-weight: 400; color: #57606a; }
+    label { display: block; font-weight: 600; margin: 12px 0 4px; }
+    input[type=text], input[type=password], select { width: 100%; box-sizing: border-box; padding: 8px; font: inherit; border: 1px solid #d0d7de; border-radius: 6px; background: #fff; }
+    .row { display: flex; gap: 6px; }
+    .row input { flex: 1; }
+    button { font: inherit; padding: 8px 14px; border: 1px solid #d0d7de; border-radius: 6px; background: #f6f8fa; cursor: pointer; min-height: 38px; }
+    .checks { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+    .checks label { margin: 0; font-weight: 400; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    #status { margin-top: 8px; min-height: 1.6em; }
+    #status[data-kind=ok] { color: #1a7f37; }
+    #status[data-kind=warn] { color: #9a6700; }
+    #status[data-kind=error] { color: #cf222e; }
+    #status[data-kind=busy] { color: #57606a; }
+    .hint { font-size: 12px; color: #57606a; margin-top: 4px; }
+    #localStatus { margin-top: 12px; white-space: pre-line; }
+    a { color: #0969da; }
+  </style>
+</head>
+<body>
+  <h1>iClass 驗證碼自動填入 <small id="version"></small></h1>
+
+  <label for="apiKey">Gemini API key</label>
+  <div class="row">
+    <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…">
+    <button id="toggleKey" type="button" title="顯示／隱藏">👁</button>
+  </div>
+  <div class="hint">還沒有 key？到 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a> 建立一組</div>
+
+  <label for="resolution">圖片解析度</label>
+  <select id="resolution">
+    <option value="low">低（最快）</option>
+    <option value="medium">中</option>
+    <option value="default">高（較慢）</option>
+  </select>
+
+  <div class="checks">
+    <input id="localMode" type="checkbox">
+    <label for="localMode">本機辨識</label>
+  </div>
+  <div class="checks">
+    <input id="geminiAssist" type="checkbox">
+    <label for="geminiAssist">AI 辨識（Gemini）</label>
+  </div>
+
+  <div class="hint" id="localStatus"></div>
+  <div class="actions">
+    <button id="exportLearned" type="button">匯出學習資料</button>
+    <button id="importLearned" type="button">匯入學習資料</button>
+    <button id="exportDiag" type="button">匯出診斷檔</button>
+  </div>
+  <div id="status" data-kind="busy" role="status"></div>
+
+  <script>
+  // shared=1：和 mock-login.html 共用同一份儲存（localStorage 的 __mockStore），可以看登入頁學到的資料
+  const shared = new URLSearchParams(location.search).get('shared');
+  window.__store = shared ? JSON.parse(localStorage.getItem('__mockStore') || '{}') : {}; window.__sent = [];
+  window.chrome = {
+    storage: { local: {
+      get: async (d) => Object.assign({}, d, window.__store),
+      set: async (o) => { Object.assign(window.__store, o); if (shared) localStorage.setItem('__mockStore', JSON.stringify(window.__store)); }
+    } },
+    runtime: { getManifest: () => ({ version: 'test' }), sendMessage: async (m) => {
+      window.__sent.push({ type: m.type, mime: m.mime, imageB64Len: m.image ? m.image.length : 0, expectedLen: m.expectedLen, models: m.models, images: m.images && m.images.length });
+      const mode = new URLSearchParams(location.search).get('mode') || 'ok';
+      if (m.type === 'iclass:bench') {
+        // 假的測速結果：3.1 最快且全對（應被選中）、2.5 不可用、3.6 最慢；mode=benchwrong 時最快的那個答錯
+        if (mode === 'benchfail') return { ok: false, message: '只有設定頁可以執行測速。' };
+        const n = m.images.length;
+        const wrong = mode === 'benchwrong';
+        return { ok: true, results: [
+          { model: 'gemini-3.5-flash-lite', runs: n, answered: n, correct: n, medianMs: 900, minMs: 800, maxMs: 1400, error: null },
+          { model: 'gemini-3.1-flash-lite', runs: n, answered: n, correct: wrong ? 1 : n, medianMs: 700, minMs: 650, maxMs: 900, error: null },
+          { model: 'gemini-2.5-flash-lite', runs: n, answered: 0, correct: 0, medianMs: 0, minMs: 0, maxMs: 0, error: '找不到這個模型' },
+          { model: 'gemini-3.6-flash', runs: n, answered: n, correct: n, medianMs: 1500, minMs: 1300, maxMs: 2100, error: null },
+        ] };
+      }
+      if (mode === 'badkey') return { ok: false, code: 'bad-key', message: 'API key 無效，請到設定重新貼上。' };
+      if (mode === 'wrong') return { ok: true, digits: '000000', ms: 1234 };
+      return { ok: true, digits: window.__lastTestDigits, ms: 1234 }; // 像真的模型一樣答對
+    } }
+  };
+</script>
+<script src="../extension/gemini-client.js"></script>
+<script>
+  // 記下設定頁產生的假驗證碼答案，讓替身可以「答對」
+  (function () { var orig = renderTestImage; window.renderTestImage = function (n) { var t = orig(n); window.__lastTestDigits = t.digits; return t; }; })();
+</script>
+  <script src="../extension/ocr-cnn.js"></script>
+  <script src="../extension/ocr-engine.js"></script>
+  <script src="../extension/local-brain.js"></script>
+  <script src="../extension/data-tools.js"></script>
+  <script src="../extension/options.js"></script>
+</body>
+</html>
